@@ -27,6 +27,8 @@ class SmartTable
     private $classMain = null;
     private $sectionTitle = null;
     private $sectionTitleColor = null;
+    private $sectionTitleIcon = null;
+    private $sectionTitleSize = null;
     private $activeSorter = false;
     private $filterFull = false;
     private $defaultFilterColUnic = false;
@@ -52,8 +54,10 @@ class SmartTable
      * @param array|null $filterAndPag                     $filterAndPag = 'data' => $data, <br>
      *                                                                     'data-post' => url("/comercial/propostas/searchScopes"), <br>
      *                                                                     'filterFull' => true, <br>
-     *                                                                     'defaultFilterColUnic' => true, <br> 
+     *                                                                     'defaultFilterColUnic' => true, <br>
      *                                                                     'pagination' => ['itensPorPag' => 10, 'itemInicio' => 1]]
+     * @param string|null $sectionTitleIcon                 nome do arquivo em themes/wfaccioli/assets/images/wf/{nome}.svg, colorido via svgColor() com $sectionTitleColor
+     * @param string|null $sectionTitleSize                 tag do título: h1 ou h2 (padrão h2 quando null ou inválido)
      */
     public function __construct(
         ?array $find,
@@ -74,6 +78,8 @@ class SmartTable
         ?string $classMain = null,
         ?string $sectionTitle = null,
         ?string $sectionTitleColor = null,
+        ?string $sectionTitleIcon = null,
+        ?string $sectionTitleSize = null,
     ) {
         if (!$root) {
             echo "Necessário informar o ROOT"; exit;
@@ -121,6 +127,8 @@ class SmartTable
         $this->classMain = $classMain;
         $this->sectionTitle = $sectionTitle;
         $this->sectionTitleColor = $sectionTitleColor;
+        $this->sectionTitleIcon = $sectionTitleIcon;
+        $this->sectionTitleSize = $sectionTitleSize;
     }
 
     public function foreachCols(array $cols, string $mogrFontColor, string $mogrBgColor): void
@@ -250,11 +258,9 @@ class SmartTable
 
         $html = "<div class='blocTblPadrao {$this->classMain}' idmain='" . ($this->idMain ?? null) . "' idordercol='" . (empty($this->orderCol) ? null : reset($this->orderCol)->orco_id) . "'>";
 
-        $html .= $this->filterFull();
-
         $showFilterColUnic = (($this->defaultFilterColUnic and is_null($this->currentFilterColUnic)) or $this->currentFilterColUnic);
 
-        $html .= (($showFilterColUnic or $this->filterFull) and ($this->find or isset($this->dataV))) ? "<a href='#limpar-filtros' title='Limpar filtros' class='limpar-filtros'></a>" : "";
+        $html .= $this->filterFull($showFilterColUnic);
 
         $html .= " <div class='containerTblPadrao'><div class='scrollable-content'>";
         $html .= !empty($this->activeBtAdd) && $this->activeBtAdd['locationButton'] === "top" ? $btAddline : "";
@@ -385,7 +391,7 @@ class SmartTable
         return ($this->paginationUnlinked ? ["table" => $html, "pagination" => $this->pagination()] : $html);
     }
 
-    private function filterFull(): ?string
+    private function filterFull(bool $showFilterColUnic): ?string
     {
         if (!$this->dataPost or (!$this->find and !isset($this->dataV))) {
             return null;
@@ -400,7 +406,22 @@ class SmartTable
         }
 
         $titleStyle = $this->sectionTitleColor ? "style='border-color: {$this->sectionTitleColor};'" : "";
-        $sectionTitle = $this->sectionTitle ? "<h2 class='section-title' {$titleStyle}>{$this->sectionTitle}</h2>" : "";
+
+        $sectionTitleIcon = "";
+        if ($this->sectionTitleIcon) {
+            $iconSrc = $this->sectionTitleColor
+                ? svgColor("/assets/images/wf/{$this->sectionTitleIcon}.svg", $this->sectionTitleColor)
+                : theme("/assets/images/wf/{$this->sectionTitleIcon}.svg");
+            $sectionTitleIcon = "<img src='{$iconSrc}' class='section-title-icon'>";
+        }
+
+        $sectionTitleTag = in_array($this->sectionTitleSize, ["h1", "h2"], true) ? $this->sectionTitleSize : "h2";
+
+        $sectionTitle = ($this->sectionTitle or $sectionTitleIcon)
+            ? "<{$sectionTitleTag} class='section-title' {$titleStyle}>{$sectionTitleIcon}{$this->sectionTitle}</{$sectionTitleTag}>"
+            : "";
+
+        $limparFiltros = ($showFilterColUnic or $this->filterFull) ? "<a href='#limpar-filtros' title='Limpar filtros' class='limpar-filtros'></a>" : "";
 
         $html = "<div class='formBuscaRapida " . (empty($this->filterFull) ? "clean" : null) . "'>"
                     . $sectionTitle
@@ -409,8 +430,8 @@ class SmartTable
                         <input type='text' name='v' placeholder='Pesquise em todos os campos'>
                         <input type='button' class='btlimparfiltro' value=''>
                         <input type='button' data-post='{$this->dataPost}' class='btfiltro' value=''>
-                    </div>
-                </div>";
+                        {$limparFiltros}
+                    </div></div>";
 
         return $html;
     }

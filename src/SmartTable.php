@@ -393,8 +393,10 @@ class SmartTable
 
     private function filterFull(bool $showFilterColUnic): ?string
     {
+        $sectionTitle = $this->sectionTitleHtml();
+
         if (!$this->dataPost or (!$this->find and !isset($this->dataV))) {
-            return null;
+            return $sectionTitle !== "" ? "<div class='formBuscaRapida'>{$sectionTitle}</div>" : null;
         }
 
         $linkCopy = null;
@@ -404,22 +406,6 @@ class SmartTable
                             <label> $this->linkCopy</label>
                         </div>";
         }
-
-        $titleStyle = $this->sectionTitleColor ? "style='border-color: {$this->sectionTitleColor};'" : "";
-
-        $sectionTitleIcon = "";
-        if ($this->sectionTitleIcon) {
-            $iconSrc = $this->sectionTitleColor
-                ? svgColor("/assets/images/wf/{$this->sectionTitleIcon}.svg", $this->sectionTitleColor)
-                : theme("/assets/images/wf/{$this->sectionTitleIcon}.svg");
-            $sectionTitleIcon = "<img src='{$iconSrc}' class='section-title-icon'>";
-        }
-
-        $sectionTitleTag = in_array($this->sectionTitleSize, ["h1", "h2"], true) ? $this->sectionTitleSize : "h2";
-
-        $sectionTitle = ($this->sectionTitle or $sectionTitleIcon)
-            ? "<{$sectionTitleTag} class='section-title' {$titleStyle}>{$sectionTitleIcon}{$this->sectionTitle}</{$sectionTitleTag}>"
-            : "";
 
         $limparFiltros = ($showFilterColUnic or $this->filterFull) ? "<a href='#limpar-filtros' title='Limpar filtros' class='limpar-filtros'></a>" : "";
 
@@ -434,6 +420,26 @@ class SmartTable
                     </div></div>";
 
         return $html;
+    }
+
+    private function sectionTitleHtml(): string
+    {
+        $sectionTitleIcon = "";
+        if ($this->sectionTitleIcon) {
+            $iconSrc = $this->sectionTitleColor
+                ? svgColor("/assets/images/wf/{$this->sectionTitleIcon}.svg", $this->sectionTitleColor)
+                : theme("/assets/images/wf/{$this->sectionTitleIcon}.svg");
+            $sectionTitleIcon = "<img src='{$iconSrc}' class='section-title-icon'>";
+        }
+
+        if (!$this->sectionTitle && $sectionTitleIcon === "") {
+            return "";
+        }
+
+        $titleStyle = $this->sectionTitleColor ? "style='border-bottom-color: {$this->sectionTitleColor};'" : "";
+        $sectionTitleTag = in_array($this->sectionTitleSize, ["h1", "h2"], true) ? $this->sectionTitleSize : "h2";
+
+        return "<{$sectionTitleTag} class='section-title'>{$sectionTitleIcon}<span class='section-title-text' {$titleStyle}>{$this->sectionTitle}</span></{$sectionTitleTag}>";
     }
 
     public function activePagUnlinked(): void

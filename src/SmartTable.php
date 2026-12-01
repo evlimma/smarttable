@@ -96,7 +96,9 @@ class SmartTable
             $this->dataPost = $filterAndPag['data-post'];
             $this->idMain = str_replace([$root, "/"], ["", ""], $filterAndPag['data-post']);
             $this->filterFull = empty($filterAndPag['filterFull']) ? false : $filterAndPag['filterFull'];
-            $this->defaultFilterColUnic = $filterAndPag['filterColUnic-post'] ?? false;
+            $this->defaultFilterColUnic = $filterAndPag['filterColUnic-post']
+                ?? $filterAndPag['filterColUnic']
+                ?? false;
         }
 
         $this->find = $find;
@@ -133,6 +135,8 @@ class SmartTable
 
     public function foreachCols(array $cols, string $mogrFontColor, string $mogrBgColor): void
     {
+        $listFilterByField = $this->listFilterByField($cols);
+
         foreach ($cols as $key => $value) {
             $document = new Document(null, true);
             $document->loadHtml($value->content, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
@@ -152,6 +156,9 @@ class SmartTable
                 // }
             }
 
+            $fieldName = explode("#", (string) $value->field)[0];
+            $listFilter = $listFilterByField[$fieldName] ?? null;
+
             $this->colsSend(
                 title: $value->title,
                 width: $value->width,
@@ -161,10 +168,71 @@ class SmartTable
                 colId: $value->ocit_id,
                 mogrFontColor: $mogrFontColor,
                 mogrBgColor: $mogrBgColor,
-                filtColUnic: $value->filter_col === 1 ? true : ($value->filter_col === 0 ? false : null),
-                center: $value->center
+                filtColUnic: (int) ($value->filter_col ?? -1) === 1 ? true : ((int) ($value->filter_col ?? -1) === 0 ? false : null),
+                center: $value->center,
+                filterList: $listFilter !== null,
+                filterValues: $listFilter["options"] ?? null,
+                filterDefaults: $listFilter["defaults"] ?? null,
             );
         }
+    }
+
+    /**
+     * filter_list = 1 → checklist; opções via DISTINCT; filter_values = default(s) pré-selecionados (|).
+     *
+     * @return array<string, array{options: list<string>, defaults: list<string>}>
+     */
+    private function listFilterByField(array $cols): array
+    {
+        $first = reset($cols);
+        if (!$first || empty($first->data_base)) {
+            return [];
+        }
+
+        $dataBase = "Source\\Models" . $first->data_base;
+        if (!class_exists($dataBase)) {
+            return [];
+        }
+
+        $model = new $dataBase();
+        // addfields mapeia colunas calculadas; sem ele, DISTINCT usa o nome físico do field.
+        $filter = method_exists($model, "addfields") ? $model->addfields() : null;
+        if (!$filter) {
+            $filter = new \Source\Models\DynamicFilter();
+        }
+        if (!method_exists($filter, "listFilterValues")) {
+            return [];
+        }
+
+        $listFilterByField = [];
+        foreach ($cols as $col) {
+            if ((int) ($col->filter_list ?? 0) !== 1) {
+                continue;
+            }
+
+            $filterColFlag = (int) ($col->filter_col ?? -1);
+            $showsFilter = $filterColFlag === 1
+                || ($this->defaultFilterColUnic && $filterColFlag !== 0);
+            if (!$showsFilter) {
+                continue;
+            }
+
+            $fieldName = explode("#", (string) $col->field)[0];
+            $optionLabels = $filter->listFilterValues($model, $fieldName);
+            if (!$optionLabels) {
+                continue;
+            }
+
+            $listFilterByField[$fieldName] = [
+                "options" => $optionLabels,
+                "defaults" => $filter->presentListFilterDefaults(
+                    $optionLabels,
+                    (string) ($col->filter_values ?? "")
+                ),
+            ];
+        }
+
+        return $listFilterByField;
     }
 
     public function colsSend(
@@ -178,7 +246,10 @@ class SmartTable
         ?string $mogrBgColor = null,
         ?string $mogrFontColor = null,
         ?bool $filtColUnic = null,
-        ?int $center = null
+        ?int $center = null,
+        bool $filterList = false,
+        ?array $filterValues = null,
+        ?array $filterDefaults = null,
     ): void {
         $this->idCol ++;
 
@@ -202,10 +273,31 @@ class SmartTable
             $this->currentFilterColUnic = true;
         }
 
+        $selectedDefaults = $filterList ? ($filterDefaults ?? []) : [];
+        $hasSelectedDefaults = $selectedDefaults !== [];
+        $filterTypeAttr = $hasSelectedDefaults ? "list" : "contem";
+        // Lista fica em data-list-filter; o input permanece vazio para não sugerir digitação com |.
+        $listFilterAttr = $hasSelectedDefaults
+            ? " data-list-filter='" . htmlspecialchars(implode("|", $selectedDefaults), ENT_QUOTES | ENT_HTML5, "UTF-8") . "'"
+            : "";
+        $filterIconName = $hasSelectedDefaults ? "contem" : "filtro";
+
         $this->filterCol .= "   <td class='linha_filtro' idCol='{$this->idCol}'>";
         if ($filtColUnic or ($this->defaultFilterColUnic and is_null($filtColUnic))) {
-            $this->filterCol .= "           <a href='#filter_col' field-image='" . reset($field) . "' class='imagem_filtro'></a>"
-                . "           <input type='text' filter-type='contem' field-name='" . reset($field) . "' class='column_filter'>";
+            $items = "";
+            foreach (($filterList ? ($filterValues ?? []) : []) as $text) {
+                $safe = htmlspecialchars((string) $text, ENT_QUOTES | ENT_HTML5, "UTF-8");
+                $checked = in_array((string) $text, $selectedDefaults, true) ? " checked" : "";
+                $items .= "<label class='item_filtro_list'><input type='checkbox' class='filter_list_value' value='{$safe}'{$checked}> {$safe}</label>";
+            }
+            $this->filterCol .= "           <a href='#filter_col' field-image='" . reset($field) . "' class='imagem_filtro' data-filter-icon='{$filterIconName}'></a>"
+                . "           <input type='text' filter-type='{$filterTypeAttr}' field-name='" . reset($field) . "' class='column_filter' value=''{$listFilterAttr}>"
+                . "           <div class='filter_ready' style='display:none'>"
+                . "               <a href='#limpar_filtro' title='Limpar filtro' class='item_filtro limpar_filtro'>Limpar filtro</a>"
+                . "               <a href='#contem' title='Contém' class='item_filtro contem'>Contém</a>"
+                . "               <a href='#nao_contem' title='Não contém' class='item_filtro nao_contem'>Não contém</a>"
+                . "               <div class='filter_list'>{$items}</div>"
+                . "           </div>";
         }
         $this->filterCol .= "     </td>\n";
 
